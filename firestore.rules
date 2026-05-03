@@ -1,0 +1,130 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // Role Helpers - Identity is looked up from 'users' collection
+    function getRole() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+
+    function isRecruiter() { return isSignedIn() && getRole() == 'Recruiter'; }
+    function isHRManager() { return isSignedIn() && getRole() in ['HR_Manager', 'HR_Head', 'HR_Head']; }
+    function isHRHead() { return isSignedIn() && getRole() == 'HR_Head'; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    // --- User Rules ---
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      // Only HR Manager can list users
+      allow list: if isHRManager();
+      
+      // Allow initial registration for new users
+      allow create: if isOwner(userId) && 
+                       incoming().role in ['Recruiter', 'HR_Manager'] &&
+                       incoming().uid == userId &&
+                       incoming().createdAt == request.time;
+      
+      // Prevent role escalation
+      allow update: if isOwner(userId) && 
+                       incoming().role == existing().role &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+    }
+
+    // --- Job Rules ---
+    match /jobs/{jobId} {
+      allow read: if isSignedIn();
+      
+      allow create: if isHRManager() && 
+                       isValidJob(incoming()) && 
+                       incoming().createdById == request.auth.uid &&
+                       incoming().createdAt == request.time;
+                        
+      allow update: if isHRManager() && 
+                       isValidJob(incoming()) &&
+                       incoming().updatedAt == request.time;
+    }
+
+    function isValidJob(data) {
+      return (data.get('title', '') is string && data.get('title', '').size() <= 200) &&
+             (data.get('jobCode', '') is string && data.get('jobCode', '').size() <= 50) &&
+             (data.get('team', '') is string && data.get('team', '').size() <= 200) &&
+             (data.get('description', '') is string && data.get('description', '').size() <= 10000) &&
+             (data.get('department', '') is string && data.get('department', '').size() <= 200) &&
+             (data.get('status', 'Open') in ['Open', 'Closed']) &&
+             (data.get('skills', []) is list) &&
+             (data.get('keywords', []) is list) &&
+             (data.get('essentialQualifications', '') is string && data.get('essentialQualifications', '').size() <= 5000) &&
+             (data.get('preferredQualifications', '') is string && data.get('preferredQualifications', '').size() <= 5000) &&
+             (data.get('createdById', '') is string);
+    }
+
+    function isValidCandidate(data) {
+      return (data.get('firstName', '') is string && data.get('firstName', '').size() <= 100) &&
+             (data.get('lastName', '') is string && data.get('lastName', '').size() <= 100) &&
+             (data.get('email', '') is string && data.get('email', '').size() <= 200) &&
+             (data.get('jobId', '') is string && data.get('jobId', '').size() <= 100) &&
+             (data.get('phone', '') is string) &&
+             (data.get('currentTitle', '') is string) &&
+             (data.get('currentCompany', '') is string) &&
+             (data.get('linkedinUrl', '') is string) &&
+             (data.get('stage', 'New') is string) &&
+             (data.get('createdBy', '') == request.auth.uid);
+    }
+    
+    // --- Candidate Rules ---
+    match /candidates/{candidateId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn();
+      
+      allow create: if isSignedIn() && 
+                       isValidCandidate(incoming()) && 
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      
+      allow update: if isSignedIn() && 
+                       (isHRManager() || incoming().createdBy == request.auth.uid) &&
+                       isValidCandidate(incoming()) &&
+                       incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn() && (isHRManager() || existing().createdBy == request.auth.uid);
+    }
+
+    function isValidActivity(data) {
+      return (data.type in ['Call', 'Followup call', 'Interview']) &&
+             (data.status in ['Scheduled', 'Completed']) &&
+             (data.candidateId is string) &&
+             (data.createdBy == request.auth.uid);
+    }
+
+    match /activities/{activityId} {
+      allow list: if isSignedIn() && (isHRManager() || resource.data.createdBy == request.auth.uid);
+      allow get: if isSignedIn() && (isHRManager() || resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidActivity(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && (isHRManager() || existing().createdBy == request.auth.uid) && (incoming().createdBy == existing().createdBy);
+      allow delete: if isSignedIn() && (isHRManager() || existing().createdBy == request.auth.uid);
+    }
+
+    // --- Legacy / Shared Records ---
+    match /applications/{appId} {
+      allow read, write: if isHRManager() || isRecruiter();
+    }
+
+    match /events/{eventId} { 
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && incoming().createdBy == request.auth.uid;
+    }
+  }
+}

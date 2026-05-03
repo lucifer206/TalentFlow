@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user with role-based access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["Recruiter", "HR_Manager", "HR_Head"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Job opening details",
+      "type": "object",
+      "properties": {
+        "jobCode": { "type": "string" },
+        "title": { "type": "string" },
+        "department": { "type": "string" },
+        "description": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "essentialQualifications": { "type": "string" },
+        "preferredQualifications": { "type": "string" },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["Open", "Closed"] },
+        "createdById": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobCode", "title", "status", "createdById"]
+    },
+    "Candidate": {
+      "title": "Candidate",
+      "description": "Candidate profile information",
+      "type": "object",
+      "properties": {
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "currentTitle": { "type": "string" },
+        "currentCompany": { "type": "string" },
+        "linkedinUrl": { "type": "string" },
+        "resumeUrl": { "type": "string" },
+        "enrichmentData": { "type": "object" },
+        "jobId": { "type": "string" },
+        "recruiterId": { "type": "string" },
+        "stage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["firstName", "lastName", "email"]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Candidate application to a job",
+      "type": "object",
+      "properties": {
+        "candidateId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "stage": { "type": "string", "enum": ["New", "Screen", "Interview", "Offer", "Hired", "Rejected"] },
+        "status": { "type": "string", "enum": ["Active", "Snoozed", "Archived"] },
+        "recruiterId": { "type": "string" },
+        "snoozedUntil": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["candidateId", "jobId", "stage", "status", "recruiterId"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Log of interactions or transitions",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string" },
+        "type": { "type": "string", "enum": ["Call", "Meeting", "Note", "StageTransition", "FollowUp"] },
+        "date": { "type": "string", "format": "date-time" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "type", "date", "createdBy"]
+    }
+    "Activity": {
+      "title": "Activity",
+      "description": "Scheduled activities like calls and interviews",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["Call", "Followup call", "Interview"] },
+        "status": { "type": "string", "enum": ["Scheduled", "Completed"] },
+        "candidateId": { "type": "string" },
+        "candidateName": { "type": "string" },
+        "candidateEmail": { "type": "string" },
+        "scheduledAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "status", "candidateId", "scheduledAt", "createdBy"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/jobs/{jobId}": {
+      "schema": "Job",
+      "description": "Job listings"
+    },
+    "/candidates/{candidateId}": {
+      "schema": "Candidate",
+      "description": "Candidate database"
+    },
+    "/applications/{applicationId}": {
+      "schema": "Application",
+      "description": "Tracking applications"
+    },
+    "/events/{eventId}": {
+      "schema": "Event",
+      "description": "Activity logs/events"
+    },
+    "/activities/{activityId}": {
+      "schema": "Activity",
+      "description": "Scheduled activities"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // Role Helpers - Identity is looked up from 'users' collection
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isRecruiter() { return isSignedIn() && getRole() == 'Recruiter'; }
+    function isHRManager() { return isSignedIn() && (getRole() == 'HR_Manager' || getRole() == 'HR_Head'); }
+    function isHRHead() { return isSignedIn() && getRole() == 'HR_Head'; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    // --- User Rules ---
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      // Only HR can list all users
+      allow list: if isHRManager();
+      
+      // Allow initial registration
+      allow create: if isOwner(userId) && 
+                       incoming().role in ['Recruiter', 'HR_Manager'] &&
+                       incoming().uid == userId &&
+                       incoming().createdAt == request.time;
+      
+      // Prevent role escalation - role is immutable once set via setDoc
+      allow update: if isOwner(userId) && 
+                       incoming().role == existing().role &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+    }
+
+    // --- Job Rules ---
+    match /jobs/{jobId} {
+      allow read: if isSignedIn();
+      
+      // Only HR Managers can create jobs
+      allow create: if isHRManager() && 
+                       isValidJob(incoming()) && 
+                       incoming().createdAt == request.time;
+                       
+      // HR Managers can update any job, recruiters can only update ones they were assigned to (if we had such logic)
+      // For now, based on instructions: "only the HR manager should have the ability [to add a job]"
+      // "nothing should be editable there" - for anyone? 
+      // User says: "on clicking on any of the record the complete info should open up. nothing should be editable there."
+      // BUT HR Manager can edit profiles of any user if they want. 
+      // "The hr manager can edit profiles of any user if they want" - probably means candidates?
+      // Let's allow HR to update jobs if needed for status changes (Open/Closed)
+      allow update: if isHRManager() && isValidJob(incoming());
+    }
+
+    function isValidJob(data) {
+      return data.title is string && data.title.size() <= 200 &&
+             data.jobCode is string && data.jobCode.size() <= 50 &&
+             data.status in ['Open', 'Closed'] &&
+             data.createdById == request.auth.uid;
+    }
+
+    // --- Candidate Rules ---
+    match /candidates/{candidateId} {
+      // List/Get: Recruiter sees only theirs, HR Manager sees all
+      allow list: if isHRManager() || (isRecruiter() && resource.data.createdBy == request.auth.uid);
+      allow get: if isHRManager() || (isRecruiter() && resource.data.createdBy == request.auth.uid);
+      
+      // Both can create
+      allow create: if (isRecruiter() || isHRManager()) && 
+                       isValidCandidate(incoming()) && 
+                       incoming().createdAt == request.time;
+      
+      // HR can edit any candidate, recruiters only theirs
+      allow update: if (isHRManager() || (isRecruiter() && existing().createdBy == request.auth.uid)) && 
+                       isValidCandidate(incoming()) && 
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().updatedAt == request.time;
+    }
+
+    function isValidCandidate(data) {
+      return data.firstName is string && data.firstName.size() <= 100 &&
+             data.lastName is string && data.lastName.size() <= 100 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.createdBy == request.auth.uid;
+    }
+
+    // --- Catch-all fallback for other collections ---
+    match /applications/{appId} { allow read, write: if isHRManager(); }
+    match /events/{eventId} { 
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && incoming().createdBy == request.auth.uid;
+    }
+  }
+}
